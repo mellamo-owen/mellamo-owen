@@ -24,22 +24,28 @@ jobs:
         run: |
           python - << 'EOF'
           import io, requests
-          from PIL import Image
+          from PIL import Image, ImageOps
 
           USER = "mellamo-owen"
           user = requests.get(f"https://api.github.com/users/{USER}").json()
           repos = requests.get(f"https://api.github.com/users/{USER}/repos?per_page=100").json()
 
-          img_bytes = requests.get(f"https://github.com/{USER}.png?size=460").content
+          img_bytes = requests.get(f"https://github.com/{USER}.png?size=640").content
           img = Image.open(io.BytesIO(img_bytes)).convert("L")
 
-          # Convert image to ASCII
-          width = 46
+          # Zoom/crop to head & shoulders area of your full-body photo
+          w, h = img.size
+          img = img.crop((int(w*0.25), int(h*0.05), int(w*0.75), int(h*0.50)))
+          img = ImageOps.autocontrast(img)
+
+          # Convert to ASCII (dense chars = bright parts of face)
+          width = 48
           aspect = img.height / img.width * 0.48
           height = int(width * aspect)
           img = img.resize((width, height))
-          chars = "@%#*+=-:. "
+          chars = " .:-=+*#%@"
           pixels = img.getdata()
+
           ascii_lines = []
           for y in range(height):
               row = pixels[y*width:(y+1)*width]
@@ -52,35 +58,31 @@ jobs:
               stars += r.get("stargazers_count", 0)
               if r.get("language"):
                   langs[r["language"]] = langs.get(r["language"], 0) + 1
-          top_langs = ", ".join([f"{k}" for k, _ in sorted(langs.items(), key=lambda x: -x[1])[:4]]) or "Python, SQL, Linux"
+          top_langs = ", ".join([f"{k}" for k, _ in sorted(langs.items(), key=lambda x: -x[1])[:4]]) or "Python"
 
           stats = [
-              "mellamo-owen@github",
+              f"{USER}@github",
               "-------------------",
               f"Name: {user.get('name') or USER}",
-              f"Bio: {(user.get('bio') or 'Aspiring DevOps Engineer').splitlines()[0][:45]}",
-              f"Location: {user.get('location') or 'Nairobi, Kenya'}",
+              "Role: Aspiring DevOps Engineer",
+              "Location: Nairobi, Kenya",
               f"Repos: {user.get('public_repos')}",
               f"Followers: {user.get('followers')}",
-              f"Following: {user.get('following')}",
               f"Stars: {stars}",
-              "",
               f"Languages: {top_langs}",
-              "Focus: DevOps, Python, Cloud, Linux",
-              "",
+              "Focus: DevOps, Python, Linux, Cloud",
               "Contact: engineerowen83@gmail.com",
-              f"GitHub: github.com/{USER}",
           ]
 
           line_count = max(len(ascii_lines), len(stats))
           line_height = 18
           svg_h = line_count * line_height + 50
-          svg_w = 1050
+          svg_w = 900
 
           parts = [
               f'<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w}" height="{svg_h}" viewBox="0 0 {svg_w} {svg_h}">',
               '<rect width="100%" height="100%" fill="#0d1117" rx="10"/>',
-              '<style>text{font-family:monospace;font-size:14px;fill:#c9d1d9;} .title{fill:#58a6ff;font-weight:bold;} .label{fill:#f0883e;}</style>',
+              '<style>text{font-family:monospace;font-size:14px;fill:#c9d1d9;white-space:pre;} .title{fill:#58a6ff;font-weight:bold;}</style>',
               f'<text x="20" y="30" class="title">{USER}@github — neofetch</text>'
           ]
 
@@ -105,3 +107,4 @@ jobs:
           git add neofetch.svg
           git commit -m "Update neofetch profile" || exit 0
           git push
+
