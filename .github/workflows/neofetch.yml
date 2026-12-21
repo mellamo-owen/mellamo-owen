@@ -18,33 +18,41 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: pip install pillow requests
+      - name: Install dependencies
+        run: pip install pillow requests
 
       - name: Generate neofetch.svg
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python - << 'EOF'
-          import io, requests
+          import io, os, requests
           from PIL import Image, ImageOps
 
           USER = "mellamo-owen"
-          user = requests.get(f"https://api.github.com/users/{USER}").json()
-          repos = requests.get(f"https://api.github.com/users/{USER}/repos?per_page=100").json()
+          headers = {
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "User-Agent": USER
+          }
 
-          img_bytes = requests.get(f"https://github.com/{USER}.png?size=640").content
+          user = requests.get(f"https://api.github.com/users/{USER}", headers=headers).json()
+          repos = requests.get(f"https://api.github.com/users/{USER}/repos?per_page=100", headers=headers).json()
+          if not isinstance(repos, list):
+              repos = []
+
+          img_bytes = requests.get(f"https://github.com/{USER}.png?size=640", headers=headers).content
           img = Image.open(io.BytesIO(img_bytes)).convert("L")
 
-          # Zoom/crop to head & shoulders area of your full-body photo
           w, h = img.size
-          img = img.crop((int(w*0.25), int(h*0.05), int(w*0.75), int(h*0.50)))
+          img = img.crop((int(w*0.25), int(h*0.05), int(w*0.75), int(h*0.55)))
           img = ImageOps.autocontrast(img)
 
-          # Convert to ASCII (dense chars = bright parts of face)
           width = 48
           aspect = img.height / img.width * 0.48
-          height = int(width * aspect)
+          height = max(1, int(width * aspect))
           img = img.resize((width, height))
           chars = " .:-=+*#%@"
-          pixels = img.getdata()
+          pixels = list(img.getdata())
 
           ascii_lines = []
           for y in range(height):
@@ -54,11 +62,13 @@ jobs:
           langs = {}
           stars = 0
           for r in repos:
-              if r.get("fork"): continue
-              stars += r.get("stargazers_count", 0)
-              if r.get("language"):
-                  langs[r["language"]] = langs.get(r["language"], 0) + 1
-          top_langs = ", ".join([f"{k}" for k, _ in sorted(langs.items(), key=lambda x: -x[1])[:4]]) or "Python"
+              if not isinstance(r, dict) or r.get("fork"):
+                  continue
+              stars += r.get("stargazers_count", 0) or 0
+              lang = r.get("language")
+              if lang:
+                  langs[lang] = langs.get(lang, 0) + 1
+          top_langs = ", ".join([k for k, _ in sorted(langs.items(), key=lambda x: -x[1])[:4]]) or "Python"
 
           stats = [
               f"{USER}@github",
@@ -66,8 +76,8 @@ jobs:
               f"Name: {user.get('name') or USER}",
               "Role: Aspiring DevOps Engineer",
               "Location: Nairobi, Kenya",
-              f"Repos: {user.get('public_repos')}",
-              f"Followers: {user.get('followers')}",
+              f"Repos: {user.get('public_repos', 0)}",
+              f"Followers: {user.get('followers', 0)}",
               f"Stars: {stars}",
               f"Languages: {top_langs}",
               "Focus: DevOps, Python, Linux, Cloud",
@@ -98,13 +108,17 @@ jobs:
           parts.append("</svg>")
           with open("neofetch.svg", "w", encoding="utf-8") as f:
               f.write("\n".join(parts))
+          print("neofetch.svg generated successfully")
           EOF
 
-      - name: Commit neofetch.svg
+      - name: Commit and push neofetch.svg
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add neofetch.svg
-          git commit -m "Update neofetch profile" || exit 0
-          git push
-
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Update neofetch profile"
+            git push
+          fi
