@@ -1,0 +1,27 @@
+name: Update Nova Dev Card
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-card:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch latest card
+        run: |
+          curl -sL "https://nova-devcard.vercel.app/api/card/mellamo-owen?theme=dark&crop=face" -o devcard.svg
+
+      - name: Commit if changed
+        run: |
+          git config user.name "devcard-bot"
+          git config user.email "bot@devcard.local"
+          git add devcard.svg
+          git diff --cached --quiet || git commit -m "Update Nova Dev Card SVG"
+          git push
